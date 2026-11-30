@@ -33,21 +33,30 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    # Dev-only override: the image's own vman_ml/vman_dq come from the
+    # pinned GitHub release in requirements.txt (reproducible, used as-is
+    # for any real build), but iterating on either package would otherwise
+    # mean tag -> push -> bump the pin -> rebuild just to see a change -
+    # a full network round trip per edit, which is exactly what made
+    # today's rebuilds so painful on a slow connection. Re-installing them
+    # here as editable, pointed at the sibling checkouts already used for
+    # local dev of the native (non-Docker) backend process, makes this
+    # container pick up local vman_ml/vman_dq edits immediately on restart,
+    # with no network involved. `--no-deps` is deliberate: their other
+    # dependencies (torch, sentence-transformers, ...) are already resolved
+    # and installed from the image build, and re-resolving them on every
+    # container start would reintroduce the same network dependency this
+    # is meant to remove.
     command:
-      [
-        "python3",
-        "-m",
-        "celery",
-        "-A",
-        "app.celery_app",
-        "worker",
-        "--loglevel=info",
-        "--concurrency=2",
-        "-Q",
-        "celery,ccva,odk"
-      ]
+      - /bin/sh
+      - -c
+      - >
+        pip install --no-deps -e /vman3_dq_src -e /vman3_ml_src &&
+        exec python3 -m celery -A app.celery_app worker --loglevel=info --concurrency=2 -Q celery,ccva,odk
     volumes:
       - ./app:/vman3/app
+      - ../vman_ml:/vman3_ml_src
+      - ../vman_dq:/vman3_dq_src
     networks:
       - default    # Redis lives on the default compose network
       - vman3-net  # ArangoDB lives on vman3-net; reach it by service name
@@ -78,18 +87,17 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+    # Dev-only override - see celery-worker's comment above for why.
     command:
-      [
-        "python3",
-        "-m",
-        "celery",
-        "-A",
-        "app.celery_app",
-        "beat",
-        "--loglevel=info"
-      ]
+      - /bin/sh
+      - -c
+      - >
+        pip install --no-deps -e /vman3_dq_src -e /vman3_ml_src &&
+        exec python3 -m celery -A app.celery_app beat --loglevel=info
     volumes:
       - ./app:/vman3/app
+      - ../vman_ml:/vman3_ml_src
+      - ../vman_dq:/vman3_dq_src
     networks:
       - default
       - vman3-net
