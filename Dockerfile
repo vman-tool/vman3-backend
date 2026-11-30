@@ -18,7 +18,7 @@ WORKDIR /vman3
 # resolve it. Mixing a tarball URL (here) with a git+ URL (there) for the
 # same package also made pip treat them as conflicting requirements even
 # at the identical version, so this isn't only about dropping git.
-COPY requirements.txt setup.py ./
+COPY requirements.txt constraints.txt setup.py ./
 
 # Each step below is its own RUN/layer rather than one combined chain, so a
 # transient network failure (flaky connections drop apt/pip downloads often
@@ -43,9 +43,21 @@ RUN pip install --upgrade pip
 RUN pip install --no-cache-dir --retries 10 --timeout 100 \
         torch --index-url https://download.pytorch.org/whl/cpu
 
+# -c constraints.txt keeps pip from resolving a second, GPU-enabled torch
+# build for vman_ml -> sentence-transformers' own unconstrained `torch`
+# dependency - see constraints.txt for why that otherwise happens and what
+# it costs. --extra-index-url is still needed even though the matching
+# torch build is already installed: a constraint only prunes candidates
+# that pip's configured indexes can actually see, and the "+cpu" build
+# doesn't exist on the default PyPI index at all - without this, pip can't
+# confirm torch==2.15.0+cpu is satisfiable through any source it knows
+# about and backtracks through unrelated packages instead of just reusing
+# what's already on disk.
 RUN success=0; \
     for i in 1 2 3 4 5; do \
-        if pip install --no-cache-dir --retries 10 --timeout 100 -r requirements.txt; then \
+        if pip install --no-cache-dir --retries 10 --timeout 100 \
+            --extra-index-url https://download.pytorch.org/whl/cpu \
+            -r requirements.txt -c constraints.txt; then \
             success=1; break; \
         fi; \
         echo "requirements.txt install failed (attempt $i/5), retrying..."; \

@@ -1,0 +1,14 @@
+# Pins torch to the exact CPU-only build the Dockerfile installs explicitly
+# (via --index-url https://download.pytorch.org/whl/cpu) before requirements.txt
+# is processed. Without this, vman_ml -> sentence-transformers' own unconstrained
+# `torch` dependency leads pip to resolve a *different*, GPU-enabled torch build
+# from the default PyPI index when the main requirements.txt install runs - and
+# that build's own dependencies (nvidia-cublas, nvidia-cudnn, nvidia-cusolver,
+# triton, ...) add several GB of CUDA packages that are never used on this
+# CPU-only deployment and are needlessly slow to download on a weak connection.
+#
+# A constraints file never adds a new requirement, only narrows the acceptable
+# versions for one that gets pulled in anyway - so pip sees the already-installed
+# torch==2.15.0+cpu as satisfying this exactly, and never considers (or downloads)
+# the GPU build at all. Keep this in sync with the version pinned below.
+torch==2.15.0+cpu
