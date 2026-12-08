@@ -36,5 +36,3 @@ async def send_email(recipients: list, subject: str, context: dict, template_nam
     )
 
     background_tasks.add_task(fm.send_message, message, template_name=template_name)
-
-    background_tasks.add_task(fm.send_message, message, template_name=template_name)
