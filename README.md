@@ -119,6 +119,40 @@ docker compose up --build
 > ```
 > Data in the `vman3db` volume is preserved automatically.
 
+## Admin Password Recovery
+
+Passwords are stored as bcrypt hashes (`app/shared/configs/security.py`) —
+there is no way to retrieve a forgotten one, only reset it. If you have SSH
+access to the server, you can reset any user's password without needing a
+working email/SMTP setup, using the `vman` CLI that ships inside the backend
+image (`app/cli/cli.py`, installed via `setup.py`'s `vman` entry point).
+
+```bash
+# 1. Find the running backend container
+docker ps --filter "name=backend"
+
+# 2. Try this first - resets the password for an active, self-registered
+#    user (e.g. the original bootstrap admin account):
+docker exec -it <container_id> vman update-password --email admin@vman.net
+
+# 3. If step 2 says "No active, self-registered user found" - the account
+#    is inactive, or was created by another admin rather than
+#    self-registered. Use this instead, which matches on email only:
+docker exec -it <container_id> vman recover-password --email admin@vman.net
+```
+
+Both commands prompt interactively for the new password (and a
+confirmation) rather than taking it as a command-line argument, so it never
+ends up in shell history or `docker exec`'s process listing. The password
+must be at least 8 characters and include an uppercase letter, a lowercase
+letter, a digit, and one of `@ # $ % = : ? . / | ~ >`.
+
+If `vman` isn't on the container's `PATH` for some reason, run it as a
+module instead, from the image's `/vman3` working directory:
+```bash
+docker exec -it <container_id> python3 -m app.cli.cli update-password --email admin@vman.net
+```
+
 ## Running Tests
 
 Unit tests use [pytest](https://docs.pytest.org/). Most tests run against a
