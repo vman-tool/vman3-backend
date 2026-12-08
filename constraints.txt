@@ -12,3 +12,18 @@
 # torch==2.15.0+cpu as satisfying this exactly, and never considers (or downloads)
 # the GPU build at all. Keep this in sync with the version pinned below.
 torch==2.15.0+cpu
+
+# Transitive-only packages with known CVEs, pulled in by other direct
+# dependencies (fastapi-cache2 -> aiohttp -> multidict/yarl; huggingface_hub
+# and torch -> filelock; ipykernel/jupyter_client -> jupyter-core;
+# python-arango and torch -> setuptools) rather than pinned directly in
+# requirements.txt. None of their own parents cap below these versions, so
+# this just forces the already-permitted, already-patched version instead of
+# whatever floor each parent's own declared range would otherwise allow.
+aiohttp>=3.14.4
+multidict>=6.9.1
+yarl>=1.25.1
+filelock>=4.3.0
+jupyter-core>=5.8.1
+setuptools>=84.1.0
+pyasn1>=0.6.5
