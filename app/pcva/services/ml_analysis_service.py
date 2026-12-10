@@ -177,6 +177,83 @@ def _injury_consistency_notes(record: Dict[str, Any]) -> list:
     return notes
 
 
+def _malaria_pattern_notes(record: Dict[str, Any]) -> list:
+    """Flag a classic malaria presentation the model's own candidates might
+    be underweighting - a plain check of the record's own symptom answers,
+    same spirit as _injury_consistency_notes, not a model output.
+
+    Found investigating VA uuid:01669a25-...: fever with a nightly pattern,
+    night sweats, and jaundice, in a case the model called "Undetermined"
+    while Malaria sat second at a distant ~11% behind an unspecified
+    maternal cluster. The model has no location feature (see
+    processing.py's 'intersection' feature-selection mode, which excludes
+    anything location-specific to avoid dataset-identity leakage), so it
+    has no way to weigh known regional malaria endemicity the way a human
+    reviewer can - this note exists to put the raw symptom pattern in front
+    of them instead, without claiming the location signal itself.
+
+    Requires fever (Id10147) plus at least two of: a nightly fever pattern
+    (Id10151), night sweats (Id10152), jaundice (Id10265) - fever alone is
+    too common a symptom on its own to be worth flagging.
+    """
+    lower_record = {str(key).lower(): value for key, value in record.items()}
+    if not _is_yes(lower_record.get("id10147")):
+        return []
+
+    signals = []
+    if str(lower_record.get("id10151") or "").strip().lower() == "nightly":
+        signals.append("a nightly fever pattern")
+    if _is_yes(lower_record.get("id10152")):
+        signals.append("night sweats")
+    if _is_yes(lower_record.get("id10265")):
+        signals.append("jaundice (yellow discoloration of the eyes)")
+
+    if len(signals) < 2:
+        return []
+
+    return [
+        "Fever together with " + ", ".join(signals) + " is a classic malaria "
+        "presentation - worth weighing against the candidates above, "
+        "especially if Malaria isn't already near the top of the list."
+    ]
+
+
+def _fetch_location_context(db: StandardDatabase, record: Dict[str, Any]) -> list:
+    """Region/zone/woreda/etc. for display only - never fed to the model.
+
+    Reads this deployment's own field_mapping (which raw column holds each
+    admin level) and system_configs (what that level is actually called -
+    "Region"/"Province"/"State", not a fixed word), the same config every
+    other location-aware screen in the app reads. The model itself has no
+    location feature at all (see _malaria_pattern_notes' docstring) - this
+    exists purely to give a human reviewer the geographic context a
+    clinician would naturally use, not to imply the model used it too.
+
+    Returns [] (never raises) if system configuration hasn't been set up
+    yet - a reviewer still sees the rest of the panel either way.
+    """
+    try:
+        config_doc = db.collection(db_collections.SYSTEM_CONFIGS).get("vman_config") or {}
+    except Exception:
+        return []
+
+    field_mapping = config_doc.get("field_mapping") or {}
+    system_configs = config_doc.get("system_configs") or {}
+    lower_record = {str(key).lower(): value for key, value in record.items()}
+
+    context = []
+    for level in ("location_level1", "location_level2", "location_level3", "location_level4"):
+        field_name = str(field_mapping.get(level) or "").strip().lower()
+        if not field_name:
+            continue
+        value = lower_record.get(field_name)
+        if not value:
+            continue
+        label = system_configs.get(level.replace("location_level", "admin_level")) or level
+        context.append({"label": label, "value": str(value)})
+    return context
+
+
 def _build_summary(row: Dict[str, Any], record: Dict[str, Any]) -> Dict[str, Any]:
     """Turn the raw confidence numbers into something a coder can read.
 
@@ -219,6 +296,7 @@ def _build_summary(row: Dict[str, Any], record: Dict[str, Any]) -> Dict[str, Any
         points.append("Probability is concentrated on few causes rather than spread thinly.")
 
     points.extend(_injury_consistency_notes(record))
+    points.extend(_malaria_pattern_notes(record))
 
     return {
         "confidence_band": _confidence_band(probability),
@@ -435,10 +513,27 @@ def _predict(record: dict, question_names: list, labels_by_name: Dict[str, str])
             [predictor.model.classes_[class_index]]
         )[0]
         row["_contributions_for"] = _display_cause(explained_label)
+
+        # Top candidates beyond just cause/runner-up - the same
+        # plausibility-constrained distribution class_index came from, so a
+        # class a guard already zeroed out for this record (e.g. a maternal
+        # cause with no pregnancy evidence) correctly won't appear here
+        # either. Lets a reviewer see a close, multi-way spread (e.g.
+        # "maternal-cluster 47%, cardiac 11%, malaria 11%...") instead of
+        # only the single top pick and a single runner-up.
+        top_order = np.argsort(-adjusted_probs[0])[:5]
+        candidate_labels = predictor.label_encoder.inverse_transform(
+            predictor.model.classes_[top_order]
+        )
+        row["_top_candidates"] = [
+            {"cause": _display_cause(label), "probability": round(float(adjusted_probs[0][index]), 4)}
+            for label, index in zip(candidate_labels, top_order)
+        ]
     except Exception as exc:
         print(f"ML explanation unavailable: {exc}")
         row["_contributions"] = []
         row["_contributions_for"] = None
+        row["_top_candidates"] = []
 
     return row
 
@@ -502,4 +597,8 @@ def analyse_va_with_ml_sync(va_id: str, db: StandardDatabase, progress=None) -> 
         "contributions_for": contributions_for,
         "contributions_mismatch": bool(contributions_for) and contributions_for != cause,
         "model": _DEFAULT_MODEL.name,
+        "top_candidates": row.get("_top_candidates") or [],
+        # Display-only context, never fed to the model - see
+        # _fetch_location_context's own docstring for why.
+        "location_context": _fetch_location_context(db, record),
     }
