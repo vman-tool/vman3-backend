@@ -92,12 +92,100 @@ def _confidence_band(probability: float) -> str:
     return "Very low"
 
 
-def _build_summary(row: Dict[str, Any]) -> Dict[str, Any]:
+# WHO VA 2016's injury module (Id10079-Id10097) - normally at most one of
+# these describes the actual fatal mechanism. More than one marked "yes" at
+# once is a genuine inconsistency in what was recorded, not evidence of a
+# multi-mechanism death (excludes Id10080/81/88, which are follow-up detail
+# questions on an already-confirmed mechanism, not mechanism flags of their
+# own).
+_INJURY_MECHANISM_QUESTIONS = {
+    "id10079": "road traffic accident",
+    "id10082": "non-road transport accident",
+    "id10083": "fall",
+    "id10084": "poisoning",
+    "id10085": "drowning",
+    "id10086": "bite or sting by a venomous animal",
+    "id10087": "injury by an animal or insect",
+    "id10089": "burns or fire",
+    "id10090": "violence (suicide, homicide, abuse)",
+    "id10091": "firearm injury",
+    "id10092": "stabbing, cutting or piercing",
+    "id10093": "strangulation",
+    "id10094": "blunt force",
+    "id10095": "force of nature",
+    "id10096": "electrocution",
+    "id10097": "other injury",
+}
+
+# The intent trio right after the mechanism questions - exactly one should be
+# "yes" whenever Id10077 confirms an injury at all.
+_INJURY_INTENT_QUESTIONS = {
+    "id10098": "accidental",
+    "id10099": "self-inflicted",
+    "id10100": "inflicted by someone else",
+}
+
+
+def _is_yes(value: Any) -> bool:
+    return str(value).strip().lower() == "yes"
+
+
+def _injury_consistency_notes(record: Dict[str, Any]) -> list:
+    """Flag internally-contradictory answers in the WHO VA injury module.
+
+    A plain check of what the respondent answered, independent of anything
+    the model produced - so it applies equally to every algorithm's result,
+    not just this one. Skipped entirely unless Id10077 ("any injury or
+    accident that led to death?") is "yes", so a non-injury record is
+    unaffected.
+    """
+    lower_record = {str(key).lower(): value for key, value in record.items()}
+    if not _is_yes(lower_record.get("id10077")):
+        return []
+
+    notes = []
+
+    mechanisms = [
+        label for question_id, label in _INJURY_MECHANISM_QUESTIONS.items()
+        if _is_yes(lower_record.get(question_id))
+    ]
+    if len(mechanisms) > 1:
+        notes.append(
+            "The injury module marks more than one mechanism as present at "
+            "once (" + " and ".join(mechanisms) + "), which are normally "
+            "mutually exclusive - worth treating this record's injury "
+            "answers as uncertain rather than conclusive."
+        )
+
+    intents = [
+        label for question_id, label in _INJURY_INTENT_QUESTIONS.items()
+        if _is_yes(lower_record.get(question_id))
+    ]
+    if not intents:
+        notes.append(
+            "An injury was confirmed, but none of accidental / self-inflicted "
+            "/ inflicted-by-someone-else was answered \"yes\" - normally "
+            "exactly one should be."
+        )
+    elif len(intents) > 1:
+        notes.append(
+            "The injury module marks more than one of accidental / "
+            "self-inflicted / inflicted-by-someone-else as \"yes\" (" +
+            " and ".join(intents) + "), which are mutually exclusive."
+        )
+
+    return notes
+
+
+def _build_summary(row: Dict[str, Any], record: Dict[str, Any]) -> Dict[str, Any]:
     """Turn the raw confidence numbers into something a coder can read.
 
-    Each statement is derived from a figure the model actually produced; none
-    of it is inferred about which symptoms mattered, because the model as
-    configured here cannot report that.
+    Most statements are derived from a figure the model actually produced;
+    none of that part is inferred about which symptoms mattered, because the
+    model as configured here cannot report that. The injury-consistency
+    notes are the one exception - a plain data-quality check on the raw
+    record, not a model output - and are appended last, after everything the
+    model itself reported.
     """
     probability = float(row.get("pred_probability") or 0.0)
     margin = float(row.get("pred_margin") or 0.0)
@@ -129,6 +217,8 @@ def _build_summary(row: Dict[str, Any]) -> Dict[str, Any]:
         )
     elif entropy <= 0.30:
         points.append("Probability is concentrated on few causes rather than spread thinly.")
+
+    points.extend(_injury_consistency_notes(record))
 
     return {
         "confidence_band": _confidence_band(probability),
@@ -400,7 +490,7 @@ def analyse_va_with_ml_sync(va_id: str, db: StandardDatabase, progress=None) -> 
         "margin": row.get("pred_margin"),
         "entropy": row.get("pred_entropy"),
         "second_cause": _display_cause(row.get("pred_second_prediction")),
-        "summary": _build_summary(row),
+        "summary": _build_summary(row, record),
         "contributions": row.get("_contributions") or [],
         # Which cause the contributions above actually explain - usually the
         # same as `cause`, but not when the record got flagged "Undetermined"
