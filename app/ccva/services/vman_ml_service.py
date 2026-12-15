@@ -429,6 +429,15 @@ def run_vman_ml(
             "pred_confidence_upper":   row.get("pred_confidence_upper"),
             "pred_entropy":            row.get("pred_entropy"),
             "pred_notes":              row.get("pred_notes", ""),
+            # Diagnostic fields: which OOD signal(s) fired (if any) and the
+            # exact thresholds this model version compared against, so a
+            # stored "Undetermined" can be explained later without a live
+            # re-run against the (possibly since-replaced) model.
+            "ood_reason":              row.get("ood_reason") or "",
+            "ood_entropy_threshold_used":    row.get("ood_entropy_threshold_used"),
+            "ood_confidence_threshold_used": row.get("ood_confidence_threshold_used"),
+            "dk_threshold_used":              row.get("dk_threshold_used"),
+            "cluster_confidence_threshold_used": row.get("cluster_confidence_threshold_used"),
             "algorithm":               "VManML10",
             "task_id":                 file_id,
         })
