@@ -584,6 +584,17 @@ def analyse_va_with_ml_sync(va_id: str, db: StandardDatabase, progress=None) -> 
         "confidence_upper": row.get("pred_confidence_upper"),
         "margin": row.get("pred_margin"),
         "entropy": row.get("pred_entropy"),
+        # Which OOD signal(s) actually fired (entropy / confidence / dk_ratio
+        # / cluster_confidence, comma-joined if more than one), plus the
+        # exact thresholds this model version used - lets a reviewer (or a
+        # later diagnostic pass) tell "genuinely spread signal" apart from
+        # "this specific model's calibration is too strict" without
+        # re-deriving it from raw entropy and a threshold found elsewhere.
+        "ood_reason": row.get("ood_reason") or None,
+        "ood_entropy_threshold_used": row.get("ood_entropy_threshold_used"),
+        "ood_confidence_threshold_used": row.get("ood_confidence_threshold_used"),
+        "dk_threshold_used": row.get("dk_threshold_used"),
+        "cluster_confidence_threshold_used": row.get("cluster_confidence_threshold_used"),
         "second_cause": _display_cause(row.get("pred_second_prediction")),
         "summary": _build_summary(row, record),
         "contributions": row.get("_contributions") or [],
