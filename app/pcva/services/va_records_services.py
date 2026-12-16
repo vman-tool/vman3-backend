@@ -37,6 +37,7 @@ async def get_unassigned_va_service(
     end_date: str = None,
     data_source: str = None,
     assigned_to: str = None,
+    search_va_id: str = None,
     db: StandardDatabase = None,
 ):
     """Unassigned VA records, optionally narrowed before assignment.
@@ -56,6 +57,9 @@ async def get_unassigned_va_service(
     :param assigned_to: keep only records already assigned to this *other*
         coder. A VA may be held by several coders, so this supports handing
         one coder's batch to a second reviewer.
+    :param search_va_id: case-insensitive substring match against the VA ID,
+        so a specific record can be found and assigned directly rather than
+        only narrowed down by location/date/coder.
     """
     try:
         config = await fetch_odk_config(db)
@@ -107,6 +111,15 @@ async def get_unassigned_va_service(
             # coder 2 already has rather than duplicating it.
             record_filters += "\n                    FILTER agg != null AND @assigned_to IN agg.coders"
             bind_vars["assigned_to"] = assigned_to
+        if search_va_id:
+            # vaId is already bound above (LET vaId = doc.<instance_id field>),
+            # so this matches against the same value shown in the VA ID column -
+            # same CONTAINS(LOWER(...)) substring match used for VA ID search
+            # elsewhere (e.g. CCVA results), so a coordinator can find and
+            # assign one specific record directly instead of only narrowing by
+            # location/date/coder.
+            record_filters += "\n                    FILTER CONTAINS(LOWER(TO_STRING(vaId)), @search_va_id)"
+            bind_vars["search_va_id"] = search_va_id.strip().lower()
 
 
         # TODO: Every instanceid field used has to come from settings since it's the unique VA ID identified in the VA Data records
