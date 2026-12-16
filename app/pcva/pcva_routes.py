@@ -109,6 +109,7 @@ async def get_unassigned_va_records(
     end_date: Optional[str] = Query(None, alias="end_date", description="ISO date, inclusive"),
     data_source: Optional[str] = Query(None, alias="data_source", description="odk_api or uploaded_csv"),
     assigned_to: Optional[str] = Query(None, alias="assigned_to", description="uuid of a coder whose assigned records to show"),
+    search_va_id: Optional[str] = Query(None, alias="search_va_id", description="Case-insensitive substring match against the VA ID"),
     db: StandardDatabase = Depends(get_arangodb_session)) -> ResponseMainModel:
 
     try:
@@ -117,7 +118,7 @@ async def get_unassigned_va_records(
         return await get_unassigned_va_service(
             paging=allowPaging, page_number=page_number, limit=limit, coder=coder,
             location=location, start_date=start_date, end_date=end_date,
-            data_source=data_source, assigned_to=assigned_to, db=db)
+            data_source=data_source, assigned_to=assigned_to, search_va_id=search_va_id, db=db)
         
     except Exception as e:
         raise e
