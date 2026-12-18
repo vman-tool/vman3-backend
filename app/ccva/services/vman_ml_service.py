@@ -87,8 +87,8 @@ from vman_ml.instrument_dictionary import detect_instrument_version
 def _register_ccva_ml_aliases() -> None:
     """Register ccva_ml.* aliases for model files pickled before the package rename.
 
-    The current ccva_model_combined.pkl was saved when the package was still
-    named 'ccva_ml'. joblib/pickle needs the original module paths to unpickle
+    The current vman_ccva.pkl was saved when the package was still named
+    'ccva_ml'. joblib/pickle needs the original module paths to unpickle
     the classes. Once the model is retrained with the package named 'vman_ml',
     this function can be removed.
     """
@@ -115,9 +115,9 @@ def _register_ccva_ml_aliases() -> None:
 
 _register_ccva_ml_aliases()
 
-# Default model: backend/app/ccva/ml_models/ccva_model_combined.pkl
+# Default model: backend/app/ccva/ml_models/vman_ccva.pkl
 # Replace this file (and update model_registry.json) after each retrain.
-_DEFAULT_MODEL = Path(__file__).parent.parent / "ml_models" / "ccva_model_combined.pkl"
+_DEFAULT_MODEL = Path(__file__).parent.parent / "ml_models" / "vman_ccva.pkl"
 
 # Process-level predictor cache.
 # CCVAPredictor is expensive: unpickling XGBoost + initialising the
