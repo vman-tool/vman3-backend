@@ -126,7 +126,7 @@ async def fetch_charts_statistics( current_user: dict,paging: bool = True, page_
                 FOR doc IN {collection.name}
                 {filter_query}
                 LET parsedDate = DATE_TIMESTAMP(doc.{today_field})
-                FILTER parsedDate != null AND parsedDate <= DATE_NOW() AND DATE_YEAR(parsedDate) >= 1900
+                FILTER parsedDate != null
                 COLLECT month = DATE_MONTH(parsedDate), year = DATE_YEAR(parsedDate) INTO grouped
                 LET count = LENGTH(grouped)
                 SORT year, month
