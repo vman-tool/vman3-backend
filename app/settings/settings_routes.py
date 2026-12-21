@@ -762,7 +762,7 @@ import shutil as _shutil
 from pathlib import Path as _Path
 
 _ML_MODELS_DIR  = _Path(__file__).parent.parent / "ccva" / "ml_models"
-_ACTIVE_MODEL   = _ML_MODELS_DIR / "ccva_model_combined.pkl"
+_ACTIVE_MODEL   = _ML_MODELS_DIR / "vman_ccva.pkl"
 _MODEL_REGISTRY = _ML_MODELS_DIR / "model_registry.json"
 _MODEL_ARCHIVE  = _ML_MODELS_DIR / "archive"
 
@@ -1023,7 +1023,7 @@ async def upload_ml_model(
 
     metrics = result['metrics']
     new_registry = {
-        "active":               "ccva_model_combined.pkl",
+        "active":               "vman_ccva.pkl",
         "version":              result['version'],
         "trained_at":           datetime.now(timezone.utc).strftime("%Y-%m-%d"),
         "source_file":          file.filename,
@@ -1103,7 +1103,7 @@ async def restore_ml_model(
 
     metrics = result['metrics']
     new_registry = {
-        "active":               "ccva_model_combined.pkl",
+        "active":               "vman_ccva.pkl",
         "version":              result['version'] or matches[0].get('version', 'unknown'),
         "trained_at":           matches[0].get('trained_at', datetime.now(timezone.utc).strftime("%Y-%m-%d")),
         "source_file":          archive_path.name,
