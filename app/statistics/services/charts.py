@@ -53,6 +53,7 @@ async def fetch_charts_statistics( current_user: dict,paging: bool = True, page_
         config = await fetch_odk_config(db, True)
         region_field = config.field_mapping.location_level1
         district_field = config.field_mapping.location_level2
+        interviewer_field = config.field_mapping.interviewer_name
         is_adult_field = config.field_mapping.is_adult
         is_child_field = config.field_mapping.is_child
         is_neonate_field = config.field_mapping.is_neonate
@@ -121,14 +122,48 @@ async def fetch_charts_statistics( current_user: dict,paging: bool = True, page_
             f"FILTER LOWER(TRIM(TO_STRING(doc.{consent_field}))) == 'yes' RETURN 1)"
         ) if consent_field else "0"
 
+        # interviewer_name isn't guaranteed non-blank either (same blank-
+        # field-name hazard as district/consent above) - the top-interviewers
+        # breakdown below is skipped, not interpolated blank, when it isn't
+        # mapped for this deployment.
+        top_interviewers_expr = (
+            f"""(
+                FOR d IN grouped[*].doc
+                FILTER d.{interviewer_field} != null AND d.{interviewer_field} != ''
+                COLLECT interviewer = d.{interviewer_field} WITH COUNT INTO c
+                SORT c DESC
+                LIMIT 3
+                RETURN {{ name: interviewer, count: c }}
+            )"""
+        ) if interviewer_field else "[]"
+
         combined_query = f"""
             LET monthlySubmissions = (
                 FOR doc IN {collection.name}
                 {filter_query}
-                COLLECT month = DATE_MONTH(DATE_TIMESTAMP(doc.{today_field})), year = DATE_YEAR(DATE_TIMESTAMP(doc.{today_field})) INTO grouped
+                LET parsedDate = DATE_TIMESTAMP(doc.{today_field})
+                FILTER parsedDate != null
+                COLLECT month = DATE_MONTH(parsedDate), year = DATE_YEAR(parsedDate) INTO grouped
                 LET count = LENGTH(grouped)
+                LET dateMin = MIN(grouped[*].parsedDate)
+                LET dateMax = MAX(grouped[*].parsedDate)
+                LET topInterviewers = {top_interviewers_expr}
+                LET topRegions = (
+                    FOR d IN grouped[*].doc
+                    FILTER d.{region_field} != null AND d.{region_field} != ''
+                    COLLECT region = d.{region_field} WITH COUNT INTO c
+                    SORT c DESC
+                    LIMIT 3
+                    RETURN {{ name: region, count: c }}
+                )
                 SORT year, month
-                RETURN {{ month, year, count }}
+                RETURN {{
+                    month, year, count,
+                    date_min: dateMin != null ? DATE_ISO8601(dateMin) : null,
+                    date_max: dateMax != null ? DATE_ISO8601(dateMax) : null,
+                    top_interviewers: topInterviewers,
+                    top_regions: topRegions
+                }}
             )
 
             LET distributionByAge = (

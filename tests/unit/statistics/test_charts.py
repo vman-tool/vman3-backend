@@ -5,7 +5,8 @@ from app.statistics.services.charts import _resolve_location_nodes, fetch_charts
 from tests.support.fakes import FakeCursor, FakeDB
 
 
-def _fake_config(district_field=None, consent_field=None, age_years_field="ageinyears"):
+def _fake_config(district_field=None, consent_field=None, age_years_field="ageinyears",
+                  interviewer_field="id10010"):
     return SimpleNamespace(
         field_mapping=SimpleNamespace(
             location_level1="region",
@@ -19,13 +20,15 @@ def _fake_config(district_field=None, consent_field=None, age_years_field="agein
             interview_date="id10012",
             deceased_gender="id10019",
             consent_id=consent_field,
+            interviewer_name=interviewer_field,
         )
     )
 
 
-def _patch_config(district_field=None, consent_field=None, age_years_field="ageinyears"):
+def _patch_config(district_field=None, consent_field=None, age_years_field="ageinyears",
+                   interviewer_field="id10010"):
     async def fake_fetch_odk_config(db, *args, **kwargs):
-        return _fake_config(district_field, consent_field, age_years_field)
+        return _fake_config(district_field, consent_field, age_years_field, interviewer_field)
     return patch("app.statistics.services.charts.fetch_odk_config", new=fake_fetch_odk_config)
 
 
@@ -76,6 +79,29 @@ async def test_includes_consented_count_in_the_combined_query_when_consent_id_is
 
     query = fake_db.aql.queries[0][0]
     assert "LOWER(TRIM(TO_STRING(doc.id10013))) == 'yes'" in query
+
+
+async def test_omits_top_interviewers_from_the_combined_query_when_interviewer_name_is_unmapped():
+    # Same blank-field-name hazard as district/consent: interpolating an
+    # unmapped interviewer_name as `doc.` would be invalid AQL and crash
+    # the whole combined query.
+    fake_db = FakeDB(responder=lambda query, bind_vars: FakeCursor([{}]))
+
+    with _patch_config(interviewer_field=None):
+        await fetch_charts_statistics(current_user={}, db=fake_db)
+
+    query = fake_db.aql.queries[0][0]
+    assert "LET topInterviewers = []" in query
+
+
+async def test_includes_top_interviewers_in_the_combined_query_when_interviewer_name_is_mapped():
+    fake_db = FakeDB(responder=lambda query, bind_vars: FakeCursor([{}]))
+
+    with _patch_config(interviewer_field="id10010"):
+        await fetch_charts_statistics(current_user={}, db=fake_db)
+
+    query = fake_db.aql.queries[0][0]
+    assert "COLLECT interviewer = d.id10010 WITH COUNT INTO c" in query
 
 
 def _combined_query_result():
