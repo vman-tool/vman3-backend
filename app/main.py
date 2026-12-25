@@ -182,6 +182,9 @@ def create_application():
     return application
 
 app = create_application()
+# Must run before CORSMiddleware is added below - it registers a catch-all
+# exception middleware that needs to stay inside CORSMiddleware's wrapping
+# (see GeneralExceptionMiddleware's docstring).
 register_error_handlers(app)
 
 # Initialize WebSocket manager with Redis URL for cross-worker Pub/Sub

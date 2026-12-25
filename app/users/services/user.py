@@ -34,9 +34,11 @@ from app.users.schemas.user import (
     VerifyUserRequest,
 )
 from app.users.services.email import (
+    get_context_string,
     send_account_activation_confirmation_email,
     send_password_reset_email,
 )
+from app.users.utils.email_context import FORGOT_PASSWORD, USER_VERIFY_ACCOUNT
 from app.users.utils.string import unique_string
 from app.utilits.data_validation import validate_privileges
 from app.utilits.helpers import save_file
@@ -122,8 +124,8 @@ async def activate_user_account(data: VerifyUserRequest, db, background_tasks: B
         raise HTTPException(status_code=400, detail="This link is not valid.")
 
     user = user_cursor
-    user_token = user.get('context_string', '')  # Adjust the context string retrieval as needed
-    
+    user_token = get_context_string(user, USER_VERIFY_ACCOUNT)
+
     try:
         token_valid = verify_password(user_token, data.token)
     except Exception as verify_exec:
@@ -267,14 +269,17 @@ async def _generate_tokens(user, db: StandardDatabase):
     }
     
 async def email_forgot_password_link(data, background_tasks, session):
-    
+
     user = await load_user(data.email, session)
-    if not user.verified_at:
+    if not user:
+        raise HTTPException(status_code=400, detail="Email is not registered with us.")
+
+    if not user['verified_at']:
         raise HTTPException(status_code=400, detail="Your account is not verified. Please check your email inbox to verify your account.")
-    
-    if not user.is_active:
+
+    if not user['is_active']:
         raise HTTPException(status_code=400, detail="Your account has been dactivated. Please contact support.")
-    
+
     await send_password_reset_email(user, background_tasks)
     
 class ResetPasswordData(BaseModel):
@@ -293,7 +298,7 @@ async def reset_user_password(data: ResetPasswordData, db):
     if not user.get('is_active'):
         raise HTTPException(status_code=400, detail="Invalid request")
 
-    user_token = user.get('context_string')  # Adjust context string retrieval as needed
+    user_token = get_context_string(user, FORGOT_PASSWORD)
     try:
         token_valid = verify_password(user_token, data.token)
     except Exception as verify_exec:
@@ -306,7 +311,11 @@ async def reset_user_password(data: ResetPasswordData, db):
     user['updated_at'] = datetime.now().isoformat()
 
     collection = db.collection(db_collections.USERS)
-    await collection.update(user)
+    # python-arango's collection.update() is synchronous - run_in_threadpool
+    # is this codebase's established way of awaiting a sync Arango call
+    # (see VManBaseModel.save/update in shared/configs/models.py) without
+    # blocking the event loop.
+    await run_in_threadpool(collection.update, user)
 
     # Notify user that password has been updated
     # Implement your notification logic here
